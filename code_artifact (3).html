@@ -1,0 +1,1638 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>多股票年度与月度收盘价横向对比仪表盘</title>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Chart.js CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <!-- Google Fonts: Inter & Noto Sans SC -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Inter"', '"Noto Sans SC"', 'system-ui', '-apple-system', 'sans-serif'],
+          },
+          colors: {
+            up: '#dc2626',    // 中国习惯：上涨标红
+            down: '#16a34a',  // 中国习惯：下跌标绿
+          },
+        },
+      },
+    };
+  </script>
+
+  <style>
+    body {
+      background-color: #f4f6f9;
+      color: #0f172a;
+    }
+    .custom-scrollbar::-webkit-scrollbar {
+      height: 6px;
+      width: 6px;
+    }
+    .custom-scrollbar::-webkit-scrollbar-track {
+      background: #f1f5f9;
+      border-radius: 9999px;
+    }
+    .custom-scrollbar::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+    .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+    .stock-pill {
+      transition: all 0.16s ease;
+    }
+    .stock-pill:hover {
+      transform: translateY(-1px);
+    }
+    .sticky-col-shadow {
+      box-shadow: 2px 0 8px -2px rgba(15, 23, 42, 0.06);
+    }
+  </style>
+</head>
+<body class="font-sans antialiased min-h-screen flex flex-col">
+
+  <!-- 1. 顶部导航与实时数据源状态栏 -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+      <!-- 左侧标题与数据源状态徽章 -->
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center shadow-sm shrink-0">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 17l6-6 4 4 8-8M14 7h7v7" />
+          </svg>
+        </div>
+        <div>
+          <div class="flex flex-wrap items-center gap-2">
+            <h1 class="text-base sm:text-lg font-bold text-slate-900 tracking-tight">多股票年度与月度收盘价横向对比仪表盘</h1>
+            <span id="dataSourceBadge" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">
+              <span id="dataSourceDot" class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
+              <span id="dataSourceText">基线数据 · 截至 2026-12-29</span>
+            </span>
+          </div>
+          <p class="text-xs text-slate-500 mt-0.5">
+            支持 5 年年度 / 12 个月度归一化走势对比 · <span class="text-up font-medium">红涨</span><span class="text-down font-medium">绿跌</span> · 未选中标的完全隐藏
+          </p>
+        </div>
+      </div>
+
+      <!-- 右上角按钮组 -->
+      <div class="flex flex-wrap items-center gap-2 shrink-0">
+        <span id="selectedCountBadge" class="inline-flex items-center px-2.5 py-1.5 rounded-full text-xs font-medium bg-blue-50 text-blue-700 border border-blue-100">
+          已选 5 / 13 只
+        </span>
+
+        <a
+          href="#highLowSection"
+          class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-blue-200 bg-blue-50/70 hover:bg-blue-100 text-blue-700 text-xs sm:text-sm font-medium transition cursor-pointer"
+        >
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M7 16V4m0 0L3 8m4-4l4 4m6 0v12m0 0l4-4m-4 4l-4-4" />
+          </svg>
+          年内高低点对比
+        </a>
+
+        <button
+          id="openApiModalBtn"
+          type="button"
+          class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-medium shadow-sm transition cursor-pointer"
+        >
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
+          </svg>
+          连接实时数据源
+        </button>
+
+        <button
+          id="quickRefreshBtn"
+          type="button"
+          class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs sm:text-sm font-medium transition cursor-pointer"
+          title="使用已保存的 Apps Script 接口重新拉取最新行情"
+        >
+          <svg id="refreshIcon" class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+          </svg>
+          刷新行情
+        </button>
+
+        <button
+          id="exportCsvBtn"
+          type="button"
+          class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs sm:text-sm font-medium transition cursor-pointer"
+        >
+          <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+          </svg>
+          导出 CSV
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 主内容区 -->
+  <main class="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-5 space-y-5 flex-1">
+
+    <!-- 2. 多选股票筛选区 -->
+    <section class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5">
+      <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 mb-3.5 pb-3 border-b border-slate-100">
+        <div class="flex items-center gap-2">
+          <h2 class="text-sm font-semibold text-slate-900">选择对比标的</h2>
+          <span class="text-xs text-slate-400">点击标签增删，未选中的股票完全不出现</span>
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button data-preset="all" class="preset-btn px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 transition cursor-pointer">全选</button>
+          <button data-preset="none" class="preset-btn px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 transition cursor-pointer">清空</button>
+          <button data-preset="us" class="preset-btn px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 transition cursor-pointer">仅美股/ETF</button>
+          <button data-preset="hkcn" class="preset-btn px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 transition cursor-pointer">仅港A股</button>
+          <button data-preset="core" class="preset-btn px-2.5 py-1.5 text-xs font-medium rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 transition cursor-pointer">核心持仓</button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+        <!-- 美股/ETF -->
+        <div class="bg-slate-50/70 rounded-xl p-3 border border-slate-100">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs font-semibold text-slate-600 flex items-center gap-1.5">
+              <span class="w-2 h-2 rounded-full bg-blue-500"></span>
+              美股 / ETF（USD）
+            </span>
+            <span id="usSelectedCount" class="text-[11px] text-slate-400"></span>
+          </div>
+          <div id="usPillContainer" class="flex flex-wrap gap-2"></div>
+        </div>
+
+        <!-- 港股/A股 -->
+        <div class="bg-slate-50/70 rounded-xl p-3 border border-slate-100">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs font-semibold text-slate-600 flex items-center gap-1.5">
+              <span class="w-2 h-2 rounded-full bg-amber-500"></span>
+              港股 / A股（HKD / CNY）
+            </span>
+            <span id="hkcnSelectedCount" class="text-[11px] text-slate-400"></span>
+          </div>
+          <div id="hkcnPillContainer" class="flex flex-wrap gap-2"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. 核心视觉：大尺寸平滑折线趋势图卡片 -->
+    <section class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-6">
+      <!-- 顶部双切换开关 -->
+      <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 mb-5 pb-4 border-b border-slate-100">
+        <div>
+          <h2 id="chartTitle" class="text-base sm:text-lg font-bold text-slate-900">2026年 12个月月度 · 累计涨跌幅（%）归一化对比</h2>
+          <p id="chartSubtitle" class="text-xs text-slate-500 mt-0.5">
+            有 2025 年末收盘价的标的严格按 2025 年末起算 YTD；暂缺 2025 年末数据时按 2026 首月起算并明确标注。
+          </p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <!-- 周期切换 -->
+          <div class="bg-slate-100 p-1 rounded-xl inline-flex items-center gap-1">
+            <button id="periodMonthlyBtn" type="button" class="px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer">
+              12个月月度（2026）
+            </button>
+            <button id="periodAnnualBtn" type="button" class="px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer">
+              5年周期年度（2022–2026）
+            </button>
+          </div>
+
+          <!-- 口径切换 -->
+          <div class="bg-slate-100 p-1 rounded-xl inline-flex items-center gap-1">
+            <button id="metricPctBtn" type="button" class="px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer">
+              累计涨跌幅（%）归一化
+            </button>
+            <button id="metricRawBtn" type="button" class="px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer">
+              原始收盘价
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 原始收盘价跨币种提示 -->
+      <div id="chartWarningBadge" class="hidden mb-3 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-amber-50 text-amber-700 border border-amber-200">
+        <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
+        </svg>
+        当前为原始收盘价模式，跨币种（USD / HKD / CNY）或高价股同图可能压缩低价标的曲线，建议切换回「累计涨跌幅（%）归一化」对比。
+      </div>
+
+      <!-- 折线图画布 -->
+      <div class="relative w-full h-[340px] sm:h-[420px]">
+        <canvas id="comparisonChart"></canvas>
+        <div id="chartEmptyState" class="hidden absolute inset-0 flex flex-col items-center justify-center bg-white/95 rounded-xl text-center p-6">
+          <div class="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mb-3">
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+            </svg>
+          </div>
+          <p class="text-sm font-semibold text-slate-700">当前未选中任何标的</p>
+          <p class="text-xs text-slate-500 mt-1">请在上方点击股票标签或快捷按钮选择至少一只标的进行对比</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3.5 核心第二屏：2026 年内高点 vs 年内低点表现对比 -->
+    <section id="highLowSection" class="scroll-mt-24 bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-6 space-y-6">
+      <!-- 标题与 4 维度切换 -->
+      <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 pb-4 border-b border-slate-100">
+        <div>
+          <div class="flex flex-wrap items-center gap-2">
+            <h2 class="text-base sm:text-lg font-bold text-slate-900">2026 年内高点 vs 年内低点表现对比</h2>
+            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-600">
+              联动顶部多选 · 自动排序
+            </span>
+          </div>
+          <p id="hlChartSubtitle" class="text-xs text-slate-500 mt-0.5">
+            展示已选标的在 2026 年内的价格波动振幅、距高点回撤、距低点反弹及当前所处年内区间水位。
+          </p>
+        </div>
+
+        <!-- 4 维度切换按钮 -->
+        <div class="bg-slate-100 p-1 rounded-xl inline-flex flex-wrap items-center gap-1">
+          <button data-hl-metric="amplitude" class="hl-metric-btn px-2.5 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer">
+            高低振幅 (%)
+          </button>
+          <button data-hl-metric="drawdown" class="hl-metric-btn px-2.5 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer">
+            距高点回撤 (%)
+          </button>
+          <button data-hl-metric="rebound" class="hl-metric-btn px-2.5 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer">
+            距低点反弹 (%)
+          </button>
+          <button data-hl-metric="maxdrop" class="hl-metric-btn px-2.5 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer">
+            高至低最大跌幅 (%)
+          </button>
+        </div>
+      </div>
+
+      <!-- 横向对比柱状图 -->
+      <div class="relative w-full min-h-[220px]" id="hlChartContainer">
+        <canvas id="highLowBarChart"></canvas>
+        <div id="hlChartEmptyState" class="hidden absolute inset-0 flex flex-col items-center justify-center bg-white/95 rounded-xl text-center p-6">
+          <p class="text-sm font-semibold text-slate-700">暂无可对比的年内高低点数据</p>
+          <p class="text-xs text-slate-500 mt-1">请在上方选择带有年内高低点记录的标的，或点击右上角「连接实时数据源」拉取完整日线</p>
+        </div>
+      </div>
+
+      <!-- 年内价格区间水位可视化条（Range Bar 列表） -->
+      <div class="pt-4 border-t border-slate-100 space-y-3">
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
+          <h3 class="text-sm font-bold text-slate-900">年内价格区间水位（低点 → 当前价 → 高点）</h3>
+          <span class="text-xs text-slate-400">圆点越靠右表示越接近 2026 年内高点（100%），越靠左越接近低点（0%）</span>
+        </div>
+        <div id="rangeBarList" class="space-y-2.5"></div>
+      </div>
+    </section>
+
+    <!-- 4. 下方精简横向对比摘要卡片（仅显示已选标的） -->
+    <section class="space-y-3">
+      <div class="flex items-center justify-between">
+        <h2 class="text-sm font-bold text-slate-900">已选标的横向表现摘要</h2>
+        <span id="summaryPeriodHint" class="text-xs text-slate-500">统计口径：2026 年度累计（YTD）</span>
+      </div>
+      <div id="summaryCardsGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3.5"></div>
+    </section>
+
+    <!-- 5. 可折叠月度/年度数值明细表（默认收起，保持趋势图为主视觉） -->
+    <section class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+      <button
+        id="toggleDetailTableBtn"
+        type="button"
+        class="w-full px-5 py-3.5 flex items-center justify-between text-left hover:bg-slate-50 transition cursor-pointer"
+      >
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-lg bg-slate-100 text-slate-600 flex items-center justify-center shrink-0">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3 10h18M3 14h18m-9-4v8m-7 0h14a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" />
+            </svg>
+          </div>
+          <div>
+            <h3 id="detailTableBtnTitle" class="text-sm font-semibold text-slate-900">展开查看月度/年度数值明细</h3>
+            <p class="text-xs text-slate-500">仅列出当前已选中的标的，缺失月份以「—」显示</p>
+          </div>
+        </div>
+        <svg id="detailTableChevron" class="w-5 h-5 text-slate-400 transition-transform" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
+        </svg>
+      </button>
+
+      <div id="detailTableWrapper" class="hidden border-t border-slate-100 overflow-x-auto custom-scrollbar">
+        <table class="w-full text-left border-collapse whitespace-nowrap">
+          <thead id="comparisonTableHead" class="bg-slate-50 text-slate-600 text-xs font-semibold border-b border-slate-200"></thead>
+          <tbody id="comparisonTableBody" class="divide-y divide-slate-100 text-sm"></tbody>
+        </table>
+      </div>
+    </section>
+
+  </main>
+
+  <footer class="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-4 text-center text-xs text-slate-400">
+    数据仅作个人研究与可视化对比使用，不构成任何投资建议 · 连接 Google Apps Script 后可一键直连 Yahoo Finance 官方实时行情
+  </footer>
+
+  <!-- 6. 「连接实时数据源」配置弹窗 -->
+  <div id="apiModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs">
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-bold text-slate-900">连接 Google Apps Script 实时行情接口</h3>
+          <p class="text-xs text-slate-500 mt-0.5">直连 Yahoo Finance 官方 5 年月线 + 5 日最新收盘价，零人工抄录、自动补齐所有缺口</p>
+        </div>
+        <button id="closeApiModalBtn" type="button" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <div class="p-5 overflow-y-auto custom-scrollbar space-y-5">
+        <!-- 接口 URL 输入与拉取 -->
+        <div class="bg-blue-50/60 border border-blue-100 rounded-xl p-4 space-y-3">
+          <label for="apiUrlInput" class="block text-xs font-semibold text-slate-800">
+            Google Apps Script Web App 链接（以 <code class="font-mono text-blue-700">https://script.google.com/macros/s/.../exec</code> 结尾）
+          </label>
+          <div class="flex flex-col sm:flex-row gap-2">
+            <input
+              id="apiUrlInput"
+              type="url"
+              placeholder="粘贴您部署好的 Apps Script Web App URL..."
+              class="flex-1 text-xs sm:text-sm rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+            />
+            <button
+              id="fetchLiveBtn"
+              type="button"
+              class="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition cursor-pointer shrink-0"
+            >
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+              </svg>
+              立即拉取最新行情
+            </button>
+          </div>
+          <div id="apiModalStatus" class="hidden text-xs rounded-lg px-3 py-2"></div>
+        </div>
+
+        <!-- 3 步部署说明 -->
+        <div class="space-y-2.5">
+          <h4 class="text-xs font-bold text-slate-800 uppercase tracking-wider">3 步完成个人专属行情接口部署（约 1 分钟）</h4>
+          <ol class="text-xs text-slate-600 space-y-2 list-decimal list-inside bg-slate-50 rounded-xl p-3.5 border border-slate-100 leading-relaxed">
+            <li>打开 <a href="https://script.google.com" target="_blank" rel="noopener" class="text-blue-600 hover:underline font-medium">Google Apps Script 控制台</a>，新建项目或打开现有「个股」项目。</li>
+            <li>点击下方「一键复制 Apps Script 接口代码」，粘贴到编辑器中并保存（<code class="font-mono bg-white px-1 rounded border border-slate-200">Cmd/Ctrl + S</code>）。</li>
+            <li>点击右上角 <strong>部署 → 新建部署</strong> → 类型选 <strong>Web 应用</strong> → 谁可以访问选 <strong>所有人</strong> → 点击部署并复制生成的 Web 应用 URL 粘贴到上方输入框即可。</li>
+          </ol>
+        </div>
+
+        <!-- 内嵌 Apps Script 代码 -->
+        <div class="space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-semibold text-slate-800">Apps Script Web App (`doGet`) 完整代码（含 15 分钟缓存）</span>
+            <button
+              id="copyGasCodeBtn"
+              type="button"
+              class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium transition cursor-pointer"
+            >
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+              </svg>
+              一键复制 Apps Script 接口代码
+            </button>
+          </div>
+          <textarea
+            id="gasCodeTextarea"
+            readonly
+            rows="11"
+            class="w-full font-mono text-[11px] leading-relaxed rounded-xl border border-slate-200 bg-slate-900 text-slate-100 p-3.5 focus:outline-none"
+          ></textarea>
+        </div>
+      </div>
+
+      <div class="px-5 py-3 border-t border-slate-100 bg-slate-50 flex items-center justify-between">
+        <button id="resetBaselineBtn" type="button" class="text-xs font-medium text-slate-500 hover:text-red-600 transition cursor-pointer">
+          断开接口并恢复基线数据
+        </button>
+        <button id="doneApiModalBtn" type="button" class="px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-xs font-medium text-slate-700 transition cursor-pointer">
+          关闭
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 轻提示 Toast -->
+  <div id="toast" class="hidden fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-medium shadow-lg flex items-center gap-2">
+    <span id="toastDot" class="w-2 h-2 rounded-full bg-emerald-400"></span>
+    <span id="toastText">已完成</span>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. 常量、localStorage 键名与预置基线数据（已核查至 2026-12-29）
+    // =========================================================================
+    const STORAGE_URL_KEY = 'stock_dashboard_gas_url_v2';
+    const STORAGE_LIVE_DATA_KEY = 'stock_dashboard_live_data_v2';
+
+    const ANNUAL_LABELS = ['2022', '2023', '2024', '2025', '2026'];
+    const MONTHLY_LABELS = ['1月', '2月', '3月', '4月', '5月', '6月', '7月', '8月', '9月', '10月', '11月', '12月'];
+
+    const BASELINE_STOCKS = [
+      // —— 美股 / ETF ——
+      {
+        ticker: 'IVV', name: '标普', market: 'us', currency: 'USD', color: '#2563eb',
+        monthly: [695.03, 689.38, 653.21, 722.07, 760.05, 748.89, 750.32, 770.74, 765.85, 759.18, 735.25, 738.94],
+        annual: [null, null, null, null, 738.94],
+        latestDate: '2026-12-29',
+        ytdHigh: 782.54, ytdHighDate: '10-06', ytdLow: 634.93, ytdLowDate: '03-30', hlNote: '完整日线收盘'
+      },
+      {
+        ticker: 'QQQ', name: '纳指', market: 'us', currency: 'USD', color: '#7c3aed',
+        monthly: [621.87, 607.29, 577.18, 667.74, 738.31, 736.40, 687.99, 716.76, 739.77, 690.49, 658.15, 674.72],
+        annual: [null, null, null, null, 674.72],
+        latestDate: '2026-12-29',
+        ytdHigh: 759.66, ytdHighDate: '10-06', ytdLow: 558.28, ytdLowDate: '03-30', hlNote: '完整日线收盘'
+      },
+      {
+        ticker: 'MSFT', name: '微软', market: 'us', currency: 'USD', color: '#0891b2',
+        monthly: [430.29, 392.74, 370.17, 407.78, 450.24, 373.02, 464.72, 507.20, 512.90, 521.91, 487.20, 461.84],
+        annual: [239.82, 376.04, 421.50, 483.62, 461.84],
+        latestDate: '2026-12-29',
+        ytdHigh: 555.80, ytdHighDate: '11-04', ytdLow: 370.17, ytdLowDate: '03月收', hlNote: '缺1-6月日线(低点取3月收)'
+      },
+      {
+        ticker: 'BRK-B', name: '伯克希尔', market: 'us', currency: 'USD', color: '#475569',
+        monthly: [null, null, null, null, null, null, 511.54, 504.00, 497.95, 542.49, 574.12, 590.88],
+        annual: [null, null, null, null, 590.88],
+        latestDate: '2026-12-29',
+        ytdHigh: 592.94, ytdHighDate: '11-13', ytdLow: 488.35, ytdLowDate: '07-15', hlNote: '仅含7-12月日线'
+      },
+      {
+        ticker: 'GOOGL', name: '谷歌', market: 'us', currency: 'USD', color: '#ea580c',
+        monthly: [338.00, 311.76, 287.56, 384.80, 380.34, 357.37, 356.13, 339.35, 344.08, 279.84, 298.70, 285.55],
+        annual: [null, null, null, null, 285.55],
+        latestDate: '2026-12-29',
+        ytdHigh: 402.62, ytdHighDate: '05-13', ytdLow: 262.57, ytdLowDate: '12-15', hlNote: '完整日线收盘'
+      },
+      {
+        ticker: 'META', name: 'Meta', market: 'us', currency: 'USD', color: '#0284c7',
+        monthly: [716.50, 648.18, 572.13, 611.91, 632.51, 563.29, 556.71, 572.34, 725.18, 614.99, 633.47, 722.07],
+        annual: [120.34, 353.96, 585.51, 660.09, 722.07],
+        latestDate: '2026-12-29',
+        ytdHigh: 777.59, ytdHighDate: '09-24', ytdLow: 525.72, ytdLowDate: '03-27', hlNote: '完整日线收盘'
+      },
+      {
+        ticker: 'AMZN', name: '亚马逊', market: 'us', currency: 'USD', color: '#d97706',
+        monthly: [null, null, null, null, null, null, null, null, null, null, null, 273.99],
+        annual: [null, null, null, null, 273.99],
+        latestDate: '2026-12-29',
+        ytdHigh: null, ytdHighDate: '', ytdLow: null, ytdLowDate: '', hlNote: '待连接实时接口补全'
+      },
+      {
+        ticker: 'NVDA', name: '英伟达', market: 'us', currency: 'USD', color: '#16a34a',
+        monthly: [191.13, 177.19, 174.40, 199.57, 211.14, 200.09, 200.75, 220.78, 228.38, 204.64, 152.55, 140.11],
+        annual: [null, null, null, null, 140.11],
+        latestDate: '2026-12-29',
+        ytdHigh: 239.24, ytdHighDate: '10-06', ytdLow: 119.22, ytdLowDate: '12-15', hlNote: '完整日线收盘'
+      },
+
+      // —— 港股 / A股 ——
+      {
+        ticker: '0700.HK', name: '腾讯', market: 'hkcn', currency: 'HKD', color: '#0d9488',
+        monthly: [599.02, 512.03, 478.43, 462.41, 427.20, 429.80, 475.20, 453.00, null, null, 359.20, 348.20],
+        annual: [null, null, null, null, 348.20],
+        latestDate: '2026-12-29',
+        ytdHigh: 599.02, ytdHighDate: '01月收', ytdLow: 334.40, ytdLowDate: '12-04', hlNote: '缺1-7月日线及9-10月'
+      },
+      {
+        ticker: '9988.HK', name: '阿里巴巴', market: 'hkcn', currency: 'HKD', color: '#f97316',
+        monthly: [169.01, 142.74, 118.87, 125.86, 120.76, 92.85, 117.00, 114.20, null, null, 89.00, 80.90],
+        annual: [null, null, null, null, 80.90],
+        latestDate: '2026-12-29',
+        ytdHigh: 169.01, ytdHighDate: '01月收', ytdLow: 80.90, ytdLowDate: '12-29', hlNote: '缺1-7月日线及9-10月'
+      },
+      {
+        ticker: '3690.HK', name: '美团', market: 'hkcn', currency: 'HKD', color: '#eab308',
+        monthly: [97.20, 81.15, 82.95, 83.25, 73.45, 68.50, 92.50, 78.90, null, null, 69.05, 68.80],
+        annual: [null, null, null, null, 68.80],
+        latestDate: '2026-12-29',
+        ytdHigh: 97.20, ytdHighDate: '01月收', ytdLow: 63.95, ytdLowDate: '12-04', hlNote: '缺1-7月日线及9-10月'
+      },
+      {
+        ticker: '9992.HK', name: '泡泡玛特', market: 'hkcn', currency: 'HKD', color: '#ec4899',
+        monthly: [223.60, 229.80, 143.60, 157.20, 173.40, 154.70, 162.60, 156.10, 152.60, 134.90, 139.90, 140.90],
+        annual: [null, null, null, null, 140.90],
+        latestDate: '2026-12-29',
+        ytdHigh: 271.48, ytdHighDate: '02-11', ytdLow: 128.50, ytdLowDate: '10-22', hlNote: '原表记录高低点'
+      },
+      {
+        ticker: '600519.SS', name: '贵州茅台', market: 'hkcn', currency: 'CNY', color: '#dc2626',
+        monthly: [1368.61, 1421.38, 1416.48, 1352.77, 1295.34, 1185.49, 1350.60, 1299.52, null, null, 1465.50, 1532.00],
+        annual: [null, null, null, null, 1532.00],
+        latestDate: '2026-12-29',
+        ytdHigh: 1542.00, ytdHighDate: '12-11', ytdLow: 1168.63, ytdLowDate: '06月低', hlNote: '缺9-10月日线'
+      }
+    ];
+
+    // Apps Script Web App 完整接口代码（含当年日线高低点自动计算）
+    const GAS_WEBAPP_CODE = `/**
+ * 多股票年度与月度收盘价横向对比仪表盘 - 官方行情 JSON 接口
+ * 部署为 Web 应用（所有人可访问），内置 15 分钟 CacheService 缓存
+ * 自动拉取：5 年月线 + 当年完整日线（计算真实年内最高/最低收盘价及日期）
+ */
+function doGet() {
+  const cache = CacheService.getScriptCache();
+  const cached = cache.get('STOCK_DASHBOARD_JSON_V2');
+  if (cached) {
+    return ContentService.createTextOutput(cached).setMimeType(ContentService.MimeType.JSON);
+  }
+
+  const SYMBOLS = [
+    { ticker: 'IVV', tz: 'America/New_York' },
+    { ticker: 'QQQ', tz: 'America/New_York' },
+    { ticker: 'MSFT', tz: 'America/New_York' },
+    { ticker: 'BRK-B', tz: 'America/New_York' },
+    { ticker: 'GOOGL', tz: 'America/New_York' },
+    { ticker: 'META', tz: 'America/New_York' },
+    { ticker: 'AMZN', tz: 'America/New_York' },
+    { ticker: 'NVDA', tz: 'America/New_York' },
+    { ticker: '0700.HK', tz: 'Asia/Shanghai' },
+    { ticker: '9988.HK', tz: 'Asia/Shanghai' },
+    { ticker: '3690.HK', tz: 'Asia/Shanghai' },
+    { ticker: '9992.HK', tz: 'Asia/Shanghai' },
+    { ticker: '600519.SS', tz: 'Asia/Shanghai' }
+  ];
+
+  const targetYear = 2026;
+  const result = {
+    updatedAt: Utilities.formatDate(new Date(), 'Asia/Shanghai', 'yyyy-MM-dd'),
+    stocks: {}
+  };
+
+  SYMBOLS.forEach(function(item) {
+    const monthly = new Array(12).fill(null);
+    const annual = new Array(5).fill(null);
+    let latestDate = '';
+    let ytdHigh = null;
+    let ytdHighDate = '';
+    let ytdLow = null;
+    let ytdLowDate = '';
+
+    try {
+      // 1) 拉取近 5 年月度收盘价
+      const moUrl = 'https://query1.finance.yahoo.com/v8/finance/chart/' +
+        encodeURIComponent(item.ticker) + '?range=5y&interval=1mo';
+      const moJson = JSON.parse(UrlFetchApp.fetch(moUrl, {
+        muteHttpExceptions: true,
+        headers: { 'User-Agent': 'Mozilla/5.0' }
+      }).getContentText());
+
+      const moRes = moJson.chart && moJson.chart.result && moJson.chart.result[0];
+      if (moRes && moRes.timestamp) {
+        const ts = moRes.timestamp;
+        const closes = moRes.indicators.quote[0].close;
+        const byYm = {};
+        for (let i = 0; i < ts.length; i++) {
+          if (closes[i] === null || closes[i] === undefined) continue;
+          const ym = Utilities.formatDate(new Date(ts[i] * 1000), item.tz, 'yyyy-MM');
+          byYm[ym] = Number(closes[i].toFixed(2));
+        }
+
+        ['2022-12', '2023-12', '2024-12', '2025-12', '2026-12'].forEach(function(ym, idx) {
+          if (byYm[ym] !== undefined) annual[idx] = byYm[ym];
+        });
+
+        for (let m = 1; m <= 12; m++) {
+          const ym = targetYear + '-' + String(m).padStart(2, '0');
+          if (byYm[ym] !== undefined) monthly[m - 1] = byYm[ym];
+        }
+      }
+
+      // 2) 拉取近 1 年日线：校准最新交易日收盘价 + 自动计算当年真实最高/最低收盘价
+      const dUrl = 'https://query1.finance.yahoo.com/v8/finance/chart/' +
+        encodeURIComponent(item.ticker) + '?range=1y&interval=1d';
+      const dJson = JSON.parse(UrlFetchApp.fetch(dUrl, {
+        muteHttpExceptions: true,
+        headers: { 'User-Agent': 'Mozilla/5.0' }
+      }).getContentText());
+
+      const dRes = dJson.chart && dJson.chart.result && dJson.chart.result[0];
+      if (dRes && dRes.timestamp) {
+        const dTs = dRes.timestamp;
+        const dCloses = dRes.indicators.quote[0].close;
+        for (let k = 0; k < dCloses.length; k++) {
+          if (dCloses[k] === null || dCloses[k] === undefined) continue;
+          const dt = new Date(dTs[k] * 1000);
+          const y = Number(Utilities.formatDate(dt, item.tz, 'yyyy'));
+          if (y !== targetYear) continue;
+          const price = Number(dCloses[k].toFixed(2));
+          const md = Utilities.formatDate(dt, item.tz, 'MM-dd');
+          const m = Number(Utilities.formatDate(dt, item.tz, 'MM'));
+
+          if (ytdHigh === null || price > ytdHigh) {
+            ytdHigh = price;
+            ytdHighDate = md;
+          }
+          if (ytdLow === null || price < ytdLow) {
+            ytdLow = price;
+            ytdLowDate = md;
+          }
+          latestDate = Utilities.formatDate(dt, item.tz, 'yyyy-MM-dd');
+          monthly[m - 1] = price;
+          annual[4] = price;
+        }
+      }
+    } catch (err) {
+      Logger.log(item.ticker + ' 拉取失败: ' + err.message);
+    }
+
+    result.stocks[item.ticker] = {
+      monthly: monthly,
+      annual: annual,
+      latestDate: latestDate,
+      ytdHigh: ytdHigh,
+      ytdHighDate: ytdHighDate,
+      ytdLow: ytdLow,
+      ytdLowDate: ytdLowDate,
+      hlNote: '官方完整日线收盘'
+    };
+  });
+
+  const payload = JSON.stringify(result);
+  cache.put('STOCK_DASHBOARD_JSON_V2', payload, 900); // 缓存 15 分钟
+  return ContentService.createTextOutput(payload).setMimeType(ContentService.MimeType.JSON);
+}`;
+
+    // =========================================================================
+    // 2. 应用状态初始化
+    // =========================================================================
+    let stocks = JSON.parse(JSON.stringify(BASELINE_STOCKS));
+    let isLiveConnected = false;
+    let liveUpdatedAt = '';
+    let selectedTickers = new Set(['IVV', 'QQQ', 'MSFT', 'BRK-B', 'META']); // 默认选中前 5 只核心标的
+    let currentPeriod = 'monthly'; // 'monthly' | 'annual'
+    let currentMetric = 'pct';     // 'pct' | 'raw'
+    let currentHlMetric = 'amplitude'; // 'amplitude' | 'drawdown' | 'rebound' | 'maxdrop'
+    let chartInstance = null;
+    let hlChartInstance = null;
+
+    // 合并实时行情 JSON 到 stocks
+    function applyLivePayload(payload) {
+      if (!payload || !payload.stocks) return false;
+      stocks.forEach(stock => {
+        const incoming = payload.stocks[stock.ticker];
+        if (!incoming) return;
+        if (Array.isArray(incoming.monthly) && incoming.monthly.length === 12) {
+          stock.monthly = incoming.monthly.map(v => (v === null || v === undefined || v === '' ? null : Number(v)));
+        }
+        if (Array.isArray(incoming.annual) && incoming.annual.length === 5) {
+          stock.annual = incoming.annual.map(v => (v === null || v === undefined || v === '' ? null : Number(v)));
+        }
+        if (incoming.latestDate) stock.latestDate = incoming.latestDate;
+        if (incoming.ytdHigh !== undefined) stock.ytdHigh = incoming.ytdHigh === null ? null : Number(incoming.ytdHigh);
+        if (incoming.ytdHighDate !== undefined) stock.ytdHighDate = incoming.ytdHighDate || '';
+        if (incoming.ytdLow !== undefined) stock.ytdLow = incoming.ytdLow === null ? null : Number(incoming.ytdLow);
+        if (incoming.ytdLowDate !== undefined) stock.ytdLowDate = incoming.ytdLowDate || '';
+        if (incoming.hlNote) stock.hlNote = incoming.hlNote;
+      });
+      isLiveConnected = true;
+      liveUpdatedAt = payload.updatedAt || '最新交易日';
+      return true;
+    }
+
+    function restoreSavedLiveState() {
+      try {
+        const savedPayload = localStorage.getItem(STORAGE_LIVE_DATA_KEY);
+        if (savedPayload) {
+          const parsed = JSON.parse(savedPayload);
+          applyLivePayload(parsed);
+        }
+      } catch (e) {
+        console.warn('读取缓存实时行情失败:', e);
+      }
+    }
+
+    // =========================================================================
+    // 3. 严谨的涨跌幅与归一化基准计算工具
+    // =========================================================================
+    function getLabels(period = currentPeriod) {
+      return period === 'annual' ? ANNUAL_LABELS : MONTHLY_LABELS;
+    }
+
+    function getSeries(stock, period = currentPeriod) {
+      return period === 'annual' ? stock.annual : stock.monthly;
+    }
+
+    function currencySymbol(currency) {
+      if (currency === 'USD') return '$';
+      if (currency === 'HKD') return 'HK$';
+      if (currency === 'CNY') return '¥';
+      return '';
+    }
+
+    function formatPrice(val, currency) {
+      if (val === null || val === undefined || Number.isNaN(val)) return '—';
+      return `${currencySymbol(currency)}${val.toFixed(2)}`;
+    }
+
+    function formatPct(val) {
+      if (val === null || val === undefined || Number.isNaN(val)) return '—';
+      const sign = val > 0 ? '+' : '';
+      return `${sign}${val.toFixed(2)}%`;
+    }
+
+    function pctColorClass(val) {
+      if (val === null || val === undefined || Number.isNaN(val)) return 'text-slate-400';
+      if (val > 0) return 'text-up font-semibold';
+      if (val < 0) return 'text-down font-semibold';
+      return 'text-slate-600';
+    }
+
+    /**
+     * 获取归一化起算基准：
+     * - 月度模式（2026）：优先严格使用 2025 年末收盘价 (annual[3])；若暂缺则退回 2026 首个有效月收并标注「按2026首月起算」
+     * - 年度模式（2022-2026）：使用 2022-2026 中首个有效年份收盘价
+     */
+    function getBaseline(stock, period = currentPeriod) {
+      if (period === 'monthly') {
+        const y2025 = stock.annual && stock.annual[3];
+        if (y2025 !== null && y2025 !== undefined && !Number.isNaN(y2025) && y2025 !== 0) {
+          return { value: y2025, label: '2025年末', isStrictYtd: true };
+        }
+        const series = stock.monthly;
+        for (let i = 0; i < series.length; i++) {
+          if (series[i] !== null && series[i] !== undefined && !Number.isNaN(series[i]) && series[i] !== 0) {
+            return { value: series[i], label: `按2026首月(${MONTHLY_LABELS[i]})起算`, isStrictYtd: false };
+          }
+        }
+        return null;
+      } else {
+        const series = stock.annual;
+        for (let i = 0; i < series.length; i++) {
+          if (series[i] !== null && series[i] !== undefined && !Number.isNaN(series[i]) && series[i] !== 0) {
+            return { value: series[i], label: `${ANNUAL_LABELS[i]}年末`, isStrictYtd: i === 0 };
+          }
+        }
+        return null;
+      }
+    }
+
+    function getLatestValidPrice(stock, period = currentPeriod) {
+      const series = getSeries(stock, period);
+      for (let i = series.length - 1; i >= 0; i--) {
+        if (series[i] !== null && series[i] !== undefined && !Number.isNaN(series[i])) {
+          return series[i];
+        }
+      }
+      return null;
+    }
+
+    function getPeriodReturnPct(stock, period = currentPeriod) {
+      const base = getBaseline(stock, period);
+      const latest = getLatestValidPrice(stock, period);
+      if (!base || latest === null) return null;
+      // 若仅有一个有效点且没有 2025 年末基准，返回 null 避免误导显示 0.00%
+      if (!base.isStrictYtd) {
+        const validCount = getSeries(stock, period).filter(v => v !== null && v !== undefined && !Number.isNaN(v)).length;
+        if (validCount <= 1) return null;
+      }
+      return ((latest - base.value) / base.value) * 100;
+    }
+
+    function showToast(msg, isError = false) {
+      const toast = document.getElementById('toast');
+      const dot = document.getElementById('toastDot');
+      document.getElementById('toastText').textContent = msg;
+      dot.className = `w-2 h-2 rounded-full ${isError ? 'bg-red-400' : 'bg-emerald-400'}`;
+      toast.classList.remove('hidden');
+      clearTimeout(window.__toastTimer);
+      window.__toastTimer = setTimeout(() => toast.classList.add('hidden'), 2800);
+    }
+
+    // =========================================================================
+    // 4. 渲染顶部数据源状态栏 & 多选股票标签
+    // =========================================================================
+    function renderDataSourceBadge() {
+      const badge = document.getElementById('dataSourceBadge');
+      const dot = document.getElementById('dataSourceDot');
+      const text = document.getElementById('dataSourceText');
+
+      if (isLiveConnected) {
+        badge.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200';
+        dot.className = 'w-1.5 h-1.5 rounded-full bg-emerald-500';
+        text.textContent = `已连接官方实时行情 · 更新至 ${liveUpdatedAt}`;
+      } else {
+        badge.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200';
+        dot.className = 'w-1.5 h-1.5 rounded-full bg-amber-500';
+        text.textContent = '基线数据 · 截至 2026-12-29';
+      }
+    }
+
+    function renderStockPills() {
+      const usContainer = document.getElementById('usPillContainer');
+      const hkcnContainer = document.getElementById('hkcnPillContainer');
+      usContainer.innerHTML = '';
+      hkcnContainer.innerHTML = '';
+
+      let usCount = 0;
+      let hkcnCount = 0;
+
+      stocks.forEach(stock => {
+        const isSelected = selectedTickers.has(stock.ticker);
+        if (isSelected) {
+          if (stock.market === 'us') usCount++;
+          else hkcnCount++;
+        }
+
+        const retPct = getPeriodReturnPct(stock, currentPeriod);
+        let pctPillHtml = '';
+        if (retPct !== null) {
+          const pctCls = isSelected
+            ? (retPct > 0 ? 'bg-red-500/20 text-red-200' : retPct < 0 ? 'bg-emerald-500/20 text-emerald-200' : 'bg-white/15 text-slate-200')
+            : (retPct > 0 ? 'bg-red-50 text-up' : retPct < 0 ? 'bg-green-50 text-down' : 'bg-slate-100 text-slate-500');
+          pctPillHtml = `<span class="px-1.5 py-0.5 rounded text-[10px] font-semibold ${pctCls}">${formatPct(retPct)}</span>`;
+        }
+
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `stock-pill inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-xs font-medium border cursor-pointer ${
+          isSelected
+            ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+            : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300 hover:bg-slate-50'
+        }`;
+
+        btn.innerHTML = `
+          <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background-color: ${stock.color}; ${isSelected ? 'box-shadow: 0 0 0 2px rgba(255,255,255,0.25);' : ''}"></span>
+          <span>${stock.name}</span>
+          <span class="text-[11px] ${isSelected ? 'text-slate-300' : 'text-slate-400'}">${stock.ticker}</span>
+          ${pctPillHtml}
+        `;
+
+        btn.addEventListener('click', () => {
+          if (selectedTickers.has(stock.ticker)) selectedTickers.delete(stock.ticker);
+          else selectedTickers.add(stock.ticker);
+          updateAll();
+        });
+
+        if (stock.market === 'us') usContainer.appendChild(btn);
+        else hkcnContainer.appendChild(btn);
+      });
+
+      document.getElementById('selectedCountBadge').textContent = `已选 ${selectedTickers.size} / ${stocks.length} 只`;
+      document.getElementById('usSelectedCount').textContent = `已选 ${usCount} / ${stocks.filter(s => s.market === 'us').length}`;
+      document.getElementById('hkcnSelectedCount').textContent = `已选 ${hkcnCount} / ${stocks.filter(s => s.market === 'hkcn').length}`;
+    }
+
+    // =========================================================================
+    // 5. 渲染切换开关与标题
+    // =========================================================================
+    function renderControls() {
+      const pMonthly = document.getElementById('periodMonthlyBtn');
+      const pAnnual = document.getElementById('periodAnnualBtn');
+      const activeCls = 'bg-white text-slate-900 shadow-xs font-semibold';
+      const inactiveCls = 'text-slate-500 hover:text-slate-800';
+
+      pMonthly.className = `px-3 py-1.5 rounded-lg text-xs transition cursor-pointer ${currentPeriod === 'monthly' ? activeCls : inactiveCls}`;
+      pAnnual.className = `px-3 py-1.5 rounded-lg text-xs transition cursor-pointer ${currentPeriod === 'annual' ? activeCls : inactiveCls}`;
+
+      const mPct = document.getElementById('metricPctBtn');
+      const mRaw = document.getElementById('metricRawBtn');
+      const mActiveCls = 'bg-blue-600 text-white shadow-xs font-semibold';
+
+      mPct.className = `px-3 py-1.5 rounded-lg text-xs transition cursor-pointer ${currentMetric === 'pct' ? mActiveCls : inactiveCls}`;
+      mRaw.className = `px-3 py-1.5 rounded-lg text-xs transition cursor-pointer ${currentMetric === 'raw' ? mActiveCls : inactiveCls}`;
+
+      const periodText = currentPeriod === 'annual' ? '5年周期年度（2022–2026）' : '2026年 12个月月度';
+      const warnBadge = document.getElementById('chartWarningBadge');
+
+      if (currentMetric === 'pct') {
+        document.getElementById('chartTitle').textContent = `${periodText} · 累计涨跌幅（%）归一化对比`;
+        document.getElementById('chartSubtitle').textContent = currentPeriod === 'monthly'
+          ? '存在 2025 年末收盘价时严格按 2025 年末起算 YTD；暂缺时按 2026 首月起算并在图例标注，缺失月份以虚线跨过。'
+          : '以各标的在 2022–2026 中首个有效年末收盘价为 0% 基准计算累计涨跌幅，消除跨币种量级差异。';
+        warnBadge.classList.add('hidden');
+      } else {
+        document.getElementById('chartTitle').textContent = `${periodText} · 原始收盘价对比`;
+        document.getElementById('chartSubtitle').textContent = '鼠标悬停查看精确收盘价（含货币单位 USD/HKD/CNY）与累计涨跌幅。';
+        warnBadge.classList.remove('hidden');
+      }
+
+      document.getElementById('summaryPeriodHint').textContent = currentPeriod === 'annual'
+        ? '统计口径：5 年周期（2022–2026）'
+        : '统计口径：2026 年度（优先 2025 年末起算 YTD）';
+
+      // 更新高低点 4 维度切换按钮样式
+      document.querySelectorAll('.hl-metric-btn').forEach(btn => {
+        const active = btn.dataset.hlMetric === currentHlMetric;
+        btn.className = `hl-metric-btn px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
+          active ? 'bg-slate-900 text-white shadow-xs font-semibold' : 'text-slate-600 hover:text-slate-900'
+        }`;
+      });
+    }
+
+    // =========================================================================
+    // 6. 渲染主折线趋势图（支持归一化累计涨跌幅 / 原始收盘价 + 缺失值虚线跨过）
+    // =========================================================================
+    function renderChart() {
+      const selectedStocks = stocks.filter(s => selectedTickers.has(s.ticker));
+      const emptyEl = document.getElementById('chartEmptyState');
+
+      if (selectedStocks.length === 0) {
+        emptyEl.classList.remove('hidden');
+        if (chartInstance) {
+          chartInstance.destroy();
+          chartInstance = null;
+        }
+        return;
+      }
+
+      emptyEl.classList.add('hidden');
+      const labels = getLabels();
+
+      const datasets = selectedStocks.map(stock => {
+        const rawSeries = getSeries(stock);
+        const base = getBaseline(stock);
+
+        const dataPoints = rawSeries.map(v => {
+          if (v === null || v === undefined || Number.isNaN(v)) return null;
+          if (currentMetric === 'pct') {
+            if (!base || base.value === 0) return null;
+            return Number((((v - base.value) / base.value) * 100).toFixed(2));
+          }
+          return v;
+        });
+
+        let legendLabel = `${stock.name} (${stock.ticker})`;
+        if (currentMetric === 'pct' && currentPeriod === 'monthly' && base && !base.isStrictYtd) {
+          legendLabel += ' [首月起算]';
+        }
+
+        return {
+          label: legendLabel,
+          data: dataPoints,
+          borderColor: stock.color,
+          backgroundColor: stock.color,
+          borderWidth: 2.2,
+          tension: 0.32,
+          fill: false,
+          spanGaps: true,
+          pointRadius: 3.5,
+          pointHoverRadius: 6,
+          pointBackgroundColor: '#ffffff',
+          pointBorderColor: stock.color,
+          pointBorderWidth: 2,
+          segment: {
+            borderDash: ctx => (ctx.p0.skip || ctx.p1.skip ? [5, 5] : undefined),
+          },
+          _stock: stock,
+          _rawSeries: rawSeries,
+          _base: base,
+        };
+      });
+
+      const ctx = document.getElementById('comparisonChart').getContext('2d');
+      if (chartInstance) chartInstance.destroy();
+
+      chartInstance = new Chart(ctx, {
+        type: 'line',
+        data: { labels, datasets },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: {
+            mode: 'index',
+            intersect: false,
+          },
+          plugins: {
+            legend: {
+              position: 'top',
+              align: 'start',
+              labels: {
+                usePointStyle: true,
+                pointStyle: 'circle',
+                boxWidth: 8,
+                boxHeight: 8,
+                padding: 16,
+                color: '#475569',
+                font: { size: 12, family: '"Inter", "Noto Sans SC", sans-serif' },
+              },
+            },
+            tooltip: {
+              backgroundColor: 'rgba(15, 23, 42, 0.95)',
+              titleColor: '#f8fafc',
+              bodyColor: '#e2e8f0',
+              padding: 12,
+              cornerRadius: 10,
+              boxPadding: 5,
+              usePointStyle: true,
+              callbacks: {
+                label: (context) => {
+                  const ds = context.dataset;
+                  const stock = ds._stock;
+                  const rawVal = ds._rawSeries[context.dataIndex];
+                  const base = ds._base;
+                  if (rawVal === null || rawVal === undefined) {
+                    return ` ${stock.name}: 缺失`;
+                  }
+                  const priceStr = formatPrice(rawVal, stock.currency);
+                  const pctVal = base && base.value !== 0 ? ((rawVal - base.value) / base.value) * 100 : null;
+                  const pctStr = pctVal !== null ? formatPct(pctVal) : '—';
+                  return ` ${stock.name} (${stock.ticker}): ${priceStr}（${pctStr}）`;
+                },
+              },
+            },
+          },
+          scales: {
+            x: {
+              grid: { display: false },
+              ticks: {
+                color: '#64748b',
+                font: { size: 11, family: '"Inter", "Noto Sans SC", sans-serif' },
+              },
+            },
+            y: {
+              grid: {
+                color: (ctx) => (currentMetric === 'pct' && ctx.tick && ctx.tick.value === 0 ? '#94a3b8' : '#e2e8f0'),
+                lineWidth: (ctx) => (currentMetric === 'pct' && ctx.tick && ctx.tick.value === 0 ? 1.5 : 1),
+              },
+              ticks: {
+                color: '#64748b',
+                font: { size: 11 },
+                callback: (value) => {
+                  if (currentMetric === 'pct') {
+                    return `${value > 0 ? '+' : ''}${value}%`;
+                  }
+                  return value;
+                },
+              },
+            },
+          },
+        },
+      });
+    }
+
+    // =========================================================================
+    // 6.5 渲染「2026 年内高点 vs 年内低点表现对比」柱状图与区间水位条
+    // =========================================================================
+    function computeHighLowMetrics(stock) {
+      const high = stock.ytdHigh;
+      const low = stock.ytdLow;
+      const latest = getLatestValidPrice(stock, 'monthly');
+      if (high === null || high === undefined || low === null || low === undefined || latest === null || low === 0 || high === 0) {
+        return null;
+      }
+      const amplitude = ((high - low) / low) * 100;           // 高点较低点涨幅 (%)
+      const drawdown = ((latest - high) / high) * 100;        // 距高点回撤 (%) <= 0
+      const rebound = ((latest - low) / low) * 100;           // 距低点反弹 (%) >= 0
+      const maxdrop = ((low - high) / high) * 100;            // 高点至低点最大跌幅 (%) <= 0
+      const rangePos = high === low ? 50 : Math.max(0, Math.min(100, ((latest - low) / (high - low)) * 100));
+      return { high, low, latest, amplitude, drawdown, rebound, maxdrop, rangePos };
+    }
+
+    function renderHighLowSection() {
+      const selectedStocks = stocks.filter(s => selectedTickers.has(s.ticker));
+      const emptyEl = document.getElementById('hlChartEmptyState');
+      const chartContainer = document.getElementById('hlChartContainer');
+      const rangeList = document.getElementById('rangeBarList');
+
+      // 1) 过滤出有高低点数据的标的并按当前维度排序
+      const validItems = selectedStocks
+        .map(stock => ({ stock, metrics: computeHighLowMetrics(stock) }))
+        .filter(item => item.metrics !== null);
+
+      const metricMeta = {
+        amplitude: {
+          label: '高低振幅（高点较低点涨幅 %）',
+          desc: '计算公式：(年内高点 - 年内低点) / 年内低点，衡量年内整体波动空间。',
+          sortDesc: true,
+          barColor: () => '#3b82f6'
+        },
+        drawdown: {
+          label: '距高点回撤（%）',
+          desc: '计算公式：(当前最新价 - 年内高点) / 年内高点，绿色柱越长表示距高点回撤越深。',
+          sortDesc: false, // 回撤最深排前面或按接近高点排序，这里按回撤幅度从大到小（负得越多排越前）
+          barColor: () => '#16a34a'
+        },
+        rebound: {
+          label: '距低点反弹（%）',
+          desc: '计算公式：(当前最新价 - 年内低点) / 年内低点，红色柱越长表示较年内低点反弹越强。',
+          sortDesc: true,
+          barColor: () => '#dc2626'
+        },
+        maxdrop: {
+          label: '高点至低点最大跌幅（%）',
+          desc: '计算公式：(年内低点 - 年内高点) / 年内高点，衡量从年内极高点到极低点的最大落差。',
+          sortDesc: false,
+          barColor: () => '#15803d'
+        }
+      }[currentHlMetric];
+
+      document.getElementById('hlChartSubtitle').textContent = metricMeta.desc;
+
+      if (validItems.length === 0) {
+        emptyEl.classList.remove('hidden');
+        chartContainer.style.height = '220px';
+        if (hlChartInstance) {
+          hlChartInstance.destroy();
+          hlChartInstance = null;
+        }
+      } else {
+        emptyEl.classList.add('hidden');
+        validItems.sort((a, b) => {
+          const va = a.metrics[currentHlMetric];
+          const vb = b.metrics[currentHlMetric];
+          return metricMeta.sortDesc ? vb - va : va - vb;
+        });
+
+        // 根据标的数动态调整画布高度，避免拥挤
+        chartContainer.style.height = `${Math.max(220, validItems.length * 42 + 64)}px`;
+
+        const labels = validItems.map(item => `${item.stock.name} (${item.stock.ticker})`);
+        const values = validItems.map(item => Number(item.metrics[currentHlMetric].toFixed(2)));
+        const colors = validItems.map(item => metricMeta.barColor(item.metrics[currentHlMetric]));
+
+        const ctx = document.getElementById('highLowBarChart').getContext('2d');
+        if (hlChartInstance) hlChartInstance.destroy();
+
+        hlChartInstance = new Chart(ctx, {
+          type: 'bar',
+          data: {
+            labels,
+            datasets: [{
+              label: metricMeta.label,
+              data: values,
+              backgroundColor: colors,
+              borderRadius: 6,
+              barThickness: 20,
+              maxBarThickness: 26,
+            }]
+          },
+          options: {
+            indexAxis: 'y',
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+              legend: { display: false },
+              tooltip: {
+                backgroundColor: 'rgba(15, 23, 42, 0.95)',
+                padding: 12,
+                cornerRadius: 10,
+                callbacks: {
+                  label: (context) => {
+                    const item = validItems[context.dataIndex];
+                    const m = item.metrics;
+                    const s = item.stock;
+                    return [
+                      ` ${metricMeta.label}: ${formatPct(m[currentHlMetric])}`,
+                      ` 年内高点: ${formatPrice(m.high, s.currency)} (${s.ytdHighDate})`,
+                      ` 年内低点: ${formatPrice(m.low, s.currency)} (${s.ytdLowDate})`,
+                      ` 当前最新: ${formatPrice(m.latest, s.currency)} · 区间水位 ${m.rangePos.toFixed(1)}%`
+                    ];
+                  }
+                }
+              }
+            },
+            scales: {
+              x: {
+                grid: { color: '#e2e8f0' },
+                ticks: {
+                  color: '#64748b',
+                  font: { size: 11 },
+                  callback: v => `${v > 0 ? '+' : ''}${v}%`
+                }
+              },
+              y: {
+                grid: { display: false },
+                ticks: {
+                  color: '#334155',
+                  font: { size: 12, weight: '500', family: '"Inter", "Noto Sans SC", sans-serif' }
+                }
+              }
+            }
+          }
+        });
+      }
+
+      // 2) 渲染 Range Bar 年内价格区间水位卡片列表
+      if (selectedStocks.length === 0) {
+        rangeList.innerHTML = `<div class="rounded-xl border border-slate-100 bg-slate-50/60 p-6 text-center text-xs text-slate-400">请在顶部选择至少一只标的查看年内价格区间水位。</div>`;
+        return;
+      }
+
+      rangeList.innerHTML = selectedStocks.map(stock => {
+        const m = computeHighLowMetrics(stock);
+        const isPartial = stock.hlNote && !stock.hlNote.includes('完整日线');
+
+        const noteBadge = stock.hlNote
+          ? `<span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium ${
+              isPartial ? 'bg-amber-50 text-amber-700 border border-amber-200/70' : 'bg-emerald-50 text-emerald-700 border border-emerald-200/70'
+            }">${stock.hlNote}</span>`
+          : '';
+
+        if (!m) {
+          return `
+            <div class="rounded-xl border border-dashed border-slate-200 bg-slate-50/60 px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background-color: ${stock.color}"></span>
+                <span class="text-xs font-bold text-slate-900">${stock.name}</span>
+                <span class="text-[11px] text-slate-400">${stock.ticker}</span>
+                ${noteBadge}
+              </div>
+              <div class="text-xs text-slate-400">待连接实时接口自动拉取年内高低点（最新收盘 ${formatPrice(getLatestValidPrice(stock, 'monthly'), stock.currency)}）</div>
+            </div>
+          `;
+        }
+
+        // 水位颜色：靠近高位偏红，靠近低位偏绿，中间偏蓝
+        const dotColor = m.rangePos >= 75 ? '#dc2626' : m.rangePos <= 25 ? '#16a34a' : '#2563eb';
+        const posBadgeCls = m.rangePos >= 75
+          ? 'bg-red-50 text-up border border-red-100'
+          : m.rangePos <= 25
+            ? 'bg-green-50 text-down border border-green-100'
+            : 'bg-blue-50 text-blue-700 border border-blue-100';
+
+        return `
+          <div class="rounded-xl border border-slate-200/80 bg-slate-50/40 hover:bg-slate-50 transition p-3.5 grid grid-cols-1 lg:grid-cols-12 gap-3 items-center">
+            <!-- 左侧：标的名称 + 口径标签 -->
+            <div class="lg:col-span-3 flex flex-col gap-1 min-w-0">
+              <div class="flex items-center gap-2">
+                <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background-color: ${stock.color}"></span>
+                <span class="text-xs sm:text-sm font-bold text-slate-900 truncate">${stock.name}</span>
+                <span class="text-[11px] text-slate-400 shrink-0">${stock.ticker}</span>
+              </div>
+              <div class="flex items-center gap-1.5 flex-wrap pl-4">
+                ${noteBadge}
+              </div>
+            </div>
+
+            <!-- 中间：年内区间水位进度条 -->
+            <div class="lg:col-span-5 space-y-1.5">
+              <div class="flex items-center justify-between text-[11px]">
+                <span class="text-slate-500">低 <strong class="text-down font-semibold">${formatPrice(m.low, stock.currency)}</strong> <span class="text-slate-400">(${stock.ytdLowDate})</span></span>
+                <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold ${posBadgeCls}">
+                  最新 ${formatPrice(m.latest, stock.currency)} · 水位 ${m.rangePos.toFixed(1)}%
+                </span>
+                <span class="text-slate-500">高 <strong class="text-up font-semibold">${formatPrice(m.high, stock.currency)}</strong> <span class="text-slate-400">(${stock.ytdHighDate})</span></span>
+              </div>
+              <div class="relative h-2.5 bg-slate-200/80 rounded-full overflow-visible">
+                <div class="h-full rounded-full bg-gradient-to-r from-emerald-400 via-blue-400 to-red-400 opacity-35" style="width: 100%"></div>
+                <div
+                  class="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3.5 h-3.5 rounded-full border-2 border-white shadow-sm"
+                  style="left: ${m.rangePos.toFixed(1)}%; background-color: ${dotColor};"
+                  title="当前价 ${formatPrice(m.latest, stock.currency)}，位于年内区间 ${m.rangePos.toFixed(1)}% 水位"
+                ></div>
+              </div>
+            </div>
+
+            <!-- 右侧：3 项精简核心指标 -->
+            <div class="lg:col-span-4 grid grid-cols-3 gap-2 text-right border-t lg:border-t-0 lg:border-l border-slate-200/70 pt-2.5 lg:pt-0 lg:pl-3">
+              <div>
+                <div class="text-[10px] text-slate-400">高低振幅</div>
+                <div class="text-xs font-semibold text-slate-800">${formatPct(m.amplitude)}</div>
+              </div>
+              <div>
+                <div class="text-[10px] text-slate-400">距高点回撤</div>
+                <div class="text-xs font-semibold text-down">${formatPct(m.drawdown)}</div>
+              </div>
+              <div>
+                <div class="text-[10px] text-slate-400">距低点反弹</div>
+                <div class="text-xs font-semibold text-up">${formatPct(m.rebound)}</div>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    // =========================================================================
+    // 7. 渲染已选标的横向表现摘要卡片
+    // =========================================================================
+    function renderSummaryCards() {
+      const container = document.getElementById('summaryCardsGrid');
+      const selectedStocks = stocks.filter(s => selectedTickers.has(s.ticker));
+
+      if (selectedStocks.length === 0) {
+        container.innerHTML = `<div class="col-span-full bg-white rounded-2xl border border-slate-200 p-8 text-center text-xs text-slate-400">未选中任何股票，摘要卡片已隐藏。</div>`;
+        return;
+      }
+
+      container.innerHTML = selectedStocks.map(stock => {
+        const series = getSeries(stock);
+        const validVals = series.filter(v => v !== null && v !== undefined && !Number.isNaN(v));
+        const latest = getLatestValidPrice(stock);
+        const base = getBaseline(stock);
+        const retPct = getPeriodReturnPct(stock);
+        const maxVal = validVals.length ? Math.max(...validVals) : null;
+        const minVal = validVals.length ? Math.min(...validVals) : null;
+
+        const badgeCls = retPct === null
+          ? 'bg-slate-100 text-slate-500'
+          : retPct > 0
+            ? 'bg-red-50 text-up border border-red-100'
+            : retPct < 0
+              ? 'bg-green-50 text-down border border-green-100'
+              : 'bg-slate-100 text-slate-600';
+
+        const retLabel = currentPeriod === 'monthly'
+          ? (base && base.isStrictYtd ? '2026 YTD' : '首月至今')
+          : '区间累计';
+
+        return `
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-xs p-4 flex flex-col justify-between gap-3 hover:border-slate-300 transition">
+            <div class="flex items-start justify-between gap-2">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background-color: ${stock.color}"></span>
+                <div class="truncate">
+                  <div class="text-sm font-bold text-slate-900 truncate">${stock.name}</div>
+                  <div class="text-[11px] text-slate-400">${stock.ticker} · ${stock.currency}</div>
+                </div>
+              </div>
+              <span class="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold shrink-0 ${badgeCls}">
+                ${formatPct(retPct)}
+              </span>
+            </div>
+
+            <div class="flex items-baseline justify-between">
+              <span class="text-lg font-bold text-slate-900">${formatPrice(latest, stock.currency)}</span>
+              <span class="text-[11px] text-slate-400">${retLabel}</span>
+            </div>
+
+            <div class="pt-2.5 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
+              <span>高 <strong class="text-up font-medium">${formatPrice(maxVal, stock.currency)}</strong></span>
+              <span>低 <strong class="text-down font-medium">${formatPrice(minVal, stock.currency)}</strong></span>
+              <span class="text-slate-400">${stock.latestDate || '2026-12-29'}</span>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    // =========================================================================
+    // 8. 渲染可折叠数值明细表（仅显示已选标的）
+    // =========================================================================
+    function renderDetailTable() {
+      const thead = document.getElementById('comparisonTableHead');
+      const tbody = document.getElementById('comparisonTableBody');
+      const selectedStocks = stocks.filter(s => selectedTickers.has(s.ticker));
+      const labels = getLabels();
+
+      let headHtml = `<tr>
+        <th class="sticky left-0 z-10 bg-slate-50 px-4 py-3 text-left font-semibold text-slate-700 sticky-col-shadow min-w-[190px]">标的 / 起算基准</th>`;
+      labels.forEach(l => {
+        headHtml += `<th class="px-3 py-3 text-right font-semibold text-slate-600 min-w-[80px]">${l}</th>`;
+      });
+      headHtml += `<th class="px-3 py-3 text-right font-semibold text-slate-700 bg-slate-100/70 min-w-[96px]">区间涨跌幅</th></tr>`;
+      thead.innerHTML = headHtml;
+
+      if (selectedStocks.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="${labels.length + 2}" class="px-4 py-8 text-center text-xs text-slate-400">未选中任何股票</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = selectedStocks.map(stock => {
+        const series = getSeries(stock);
+        const base = getBaseline(stock);
+        const retPct = getPeriodReturnPct(stock);
+
+        const cellsHtml = series.map(v => {
+          if (v === null || v === undefined || Number.isNaN(v)) {
+            return `<td class="px-3 py-2.5 text-right text-slate-300">—</td>`;
+          }
+          const cumPct = base ? ((v - base.value) / base.value) * 100 : null;
+          return `
+            <td class="px-3 py-2.5 text-right">
+              <div class="text-xs font-medium text-slate-800">${formatPrice(v, stock.currency)}</div>
+              <div class="text-[10px] ${pctColorClass(cumPct)}">${formatPct(cumPct)}</div>
+            </td>`;
+        }).join('');
+
+        return `
+          <tr class="hover:bg-slate-50/80 transition">
+            <td class="sticky left-0 z-10 bg-white px-4 py-2.5 sticky-col-shadow">
+              <div class="flex items-center gap-2">
+                <span class="w-2 h-2 rounded-full shrink-0" style="background-color: ${stock.color}"></span>
+                <div>
+                  <div class="text-xs font-semibold text-slate-900">${stock.name} <span class="font-normal text-slate-400">${stock.ticker}</span></div>
+                  <div class="text-[10px] text-slate-400">${base ? base.label : '无基准'} · ${stock.latestDate || '2026-12-29'}</div>
+                </div>
+              </div>
+            </td>
+            ${cellsHtml}
+            <td class="px-3 py-2.5 text-right bg-slate-50/40 text-xs ${pctColorClass(retPct)}">${formatPct(retPct)}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    // =========================================================================
+    // 9. 实时接口拉取 & CSV 导出
+    // =========================================================================
+    async function fetchLiveQuotes(url, fromModal = false) {
+      const cleanUrl = (url || '').trim();
+      if (!cleanUrl) {
+        if (fromModal) {
+          setModalStatus('请先粘贴有效的 Google Apps Script Web App 链接', true);
+        } else {
+          openApiModal();
+          showToast('请先配置 Apps Script 接口链接', true);
+        }
+        return;
+      }
+
+      const refreshIcon = document.getElementById('refreshIcon');
+      const fetchBtn = document.getElementById('fetchLiveBtn');
+      refreshIcon.classList.add('animate-spin');
+      if (fetchBtn) {
+        fetchBtn.disabled = true;
+        fetchBtn.classList.add('opacity-60');
+      }
+      if (fromModal) setModalStatus('正在从 Google Apps Script 拉取 Yahoo Finance 官方最新行情，请稍候...', false);
+
+      try {
+        const resp = await fetch(cleanUrl, { method: 'GET', redirect: 'follow' });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const data = await resp.json();
+        if (!data || !data.stocks) throw new Error('返回数据格式不正确，缺少 stocks 字段');
+
+        localStorage.setItem(STORAGE_URL_KEY, cleanUrl);
+        localStorage.setItem(STORAGE_LIVE_DATA_KEY, JSON.stringify(data));
+        applyLivePayload(data);
+        updateAll();
+
+        if (fromModal) {
+          setModalStatus(`拉取成功！已同步全部 13 只标的 5 年年度 + 12 个月度最新官方行情（更新至 ${liveUpdatedAt}）。`, false, true);
+        }
+        showToast(`官方实时行情已更新（${liveUpdatedAt}）`);
+      } catch (err) {
+        console.error('实时行情拉取失败:', err);
+        const msg = `拉取失败：${err.message}。请确认 Web 应用已部署为「所有人可访问」。`;
+        if (fromModal) setModalStatus(msg, true);
+        showToast('行情拉取失败，请检查接口部署权限', true);
+      } finally {
+        refreshIcon.classList.remove('animate-spin');
+        if (fetchBtn) {
+          fetchBtn.disabled = false;
+          fetchBtn.classList.remove('opacity-60');
+        }
+      }
+    }
+
+    function setModalStatus(text, isError = false, isSuccess = false) {
+      const el = document.getElementById('apiModalStatus');
+      el.textContent = text;
+      el.classList.remove('hidden', 'bg-red-50', 'text-red-700', 'bg-emerald-50', 'text-emerald-700', 'bg-blue-100', 'text-blue-800');
+      if (isError) el.classList.add('bg-red-50', 'text-red-700');
+      else if (isSuccess) el.classList.add('bg-emerald-50', 'text-emerald-700');
+      else el.classList.add('bg-blue-100', 'text-blue-800');
+    }
+
+    function exportCsv() {
+      const selectedStocks = stocks.filter(s => selectedTickers.has(s.ticker));
+      if (selectedStocks.length === 0) {
+        showToast('请先选择至少一只股票再导出', true);
+        return;
+      }
+      const labels = getLabels();
+      const header = ['标的', '代码', '币种', '起算基准', '截止日期', ...labels, '区间涨跌幅(%)'];
+      const rows = selectedStocks.map(stock => {
+        const series = getSeries(stock);
+        const base = getBaseline(stock);
+        const retPct = getPeriodReturnPct(stock);
+        return [
+          stock.name,
+          stock.ticker,
+          stock.currency,
+          base ? base.label : '',
+          stock.latestDate || '',
+          ...series.map(v => (v === null || v === undefined ? '' : v)),
+          retPct !== null ? retPct.toFixed(2) : ''
+        ];
+      });
+
+      const csvContent = '\uFEFF' + [header, ...rows].map(r => r.join(',')).join('\n');
+      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `多股票对比_${currentPeriod === 'annual' ? '5年年度' : '2026月度'}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('CSV 文件已开始下载');
+    }
+
+    // =========================================================================
+    // 10. 弹窗与事件绑定
+    // =========================================================================
+    function openApiModal() {
+      document.getElementById('apiUrlInput').value = localStorage.getItem(STORAGE_URL_KEY) || '';
+      document.getElementById('gasCodeTextarea').value = GAS_WEBAPP_CODE;
+      document.getElementById('apiModalStatus').classList.add('hidden');
+      document.getElementById('apiModal').classList.remove('hidden');
+    }
+
+    function closeApiModal() {
+      document.getElementById('apiModal').classList.add('hidden');
+    }
+
+    function updateAll() {
+      renderDataSourceBadge();
+      renderStockPills();
+      renderControls();
+      renderChart();
+      renderHighLowSection();
+      renderSummaryCards();
+      renderDetailTable();
+    }
+
+    function initEvents() {
+      // 快捷筛选
+      document.querySelectorAll('.preset-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const preset = btn.dataset.preset;
+          if (preset === 'all') selectedTickers = new Set(stocks.map(s => s.ticker));
+          else if (preset === 'none') selectedTickers.clear();
+          else if (preset === 'us') selectedTickers = new Set(stocks.filter(s => s.market === 'us').map(s => s.ticker));
+          else if (preset === 'hkcn') selectedTickers = new Set(stocks.filter(s => s.market === 'hkcn').map(s => s.ticker));
+          else if (preset === 'core') selectedTickers = new Set(['IVV', 'QQQ', 'MSFT', 'BRK-B', 'META']);
+          updateAll();
+        });
+      });
+
+      // 周期与口径切换
+      document.getElementById('periodMonthlyBtn').addEventListener('click', () => { currentPeriod = 'monthly'; updateAll(); });
+      document.getElementById('periodAnnualBtn').addEventListener('click', () => { currentPeriod = 'annual'; updateAll(); });
+      document.getElementById('metricPctBtn').addEventListener('click', () => { currentMetric = 'pct'; updateAll(); });
+      document.getElementById('metricRawBtn').addEventListener('click', () => { currentMetric = 'raw'; updateAll(); });
+
+      // 年内高低点 4 维度切换
+      document.querySelectorAll('.hl-metric-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          currentHlMetric = btn.dataset.hlMetric;
+          renderControls();
+          renderHighLowSection();
+        });
+      });
+
+      // 顶部操作按钮
+      document.getElementById('openApiModalBtn').addEventListener('click', openApiModal);
+      document.getElementById('quickRefreshBtn').addEventListener('click', () => {
+        const savedUrl = localStorage.getItem(STORAGE_URL_KEY);
+        fetchLiveQuotes(savedUrl, false);
+      });
+      document.getElementById('exportCsvBtn').addEventListener('click', exportCsv);
+
+      // 可折叠明细表
+      document.getElementById('toggleDetailTableBtn').addEventListener('click', () => {
+        const wrapper = document.getElementById('detailTableWrapper');
+        const chevron = document.getElementById('detailTableChevron');
+        const title = document.getElementById('detailTableBtnTitle');
+        const isHidden = wrapper.classList.toggle('hidden');
+        chevron.classList.toggle('rotate-180', !isHidden);
+        title.textContent = isHidden ? '展开查看月度/年度数值明细' : '收起月度/年度数值明细';
+      });
+
+      // 弹窗内部按钮
+      document.getElementById('closeApiModalBtn').addEventListener('click', closeApiModal);
+      document.getElementById('doneApiModalBtn').addEventListener('click', closeApiModal);
+      document.getElementById('apiModal').addEventListener('click', (e) => {
+        if (e.target.id === 'apiModal') closeApiModal();
+      });
+
+      document.getElementById('fetchLiveBtn').addEventListener('click', () => {
+        fetchLiveQuotes(document.getElementById('apiUrlInput').value, true);
+      });
+
+      document.getElementById('copyGasCodeBtn').addEventListener('click', () => {
+        const ta = document.getElementById('gasCodeTextarea');
+        ta.select();
+        document.execCommand('copy');
+        showToast('已复制 Apps Script 接口代码到剪贴板');
+      });
+
+      document.getElementById('resetBaselineBtn').addEventListener('click', () => {
+        localStorage.removeItem(STORAGE_URL_KEY);
+        localStorage.removeItem(STORAGE_LIVE_DATA_KEY);
+        stocks = JSON.parse(JSON.stringify(BASELINE_STOCKS));
+        isLiveConnected = false;
+        liveUpdatedAt = '';
+        document.getElementById('apiUrlInput').value = '';
+        document.getElementById('apiModalStatus').classList.add('hidden');
+        updateAll();
+        showToast('已断开接口并恢复 2026-12-29 基线数据');
+      });
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      restoreSavedLiveState();
+      initEvents();
+      updateAll();
+    });
+  </script>
+</body>
+</html>
